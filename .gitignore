@@ -49,3 +49,19 @@ app.*.map.json
 
 backend/.env
 .venv/
+
+# Local Python environment and uploaded files
+backend/venv/
+backend/uploads/
+
+# Node dependencies
+node_modules/
+
+# Local backups and generated archives
+backup/
+*_backup*.dart
+backend/main_before_jwt.py
+skillswap_code.zip
+
+# Generated Sass source map
+web/styles/*.css.map
