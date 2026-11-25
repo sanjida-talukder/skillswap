@@ -492,6 +492,18 @@ class _SocialHomeState extends State<SocialHome> {
         ),
         actions: [
           IconButton(
+            tooltip: 'AI Skill Coach',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SkillCoachScreen(user: widget.user),
+                ),
+              );
+            },
+            icon: const Icon(Icons.auto_awesome),
+          ),
+          IconButton(
             tooltip: 'Messenger',
             onPressed: () => setState(() => index = 4),
             icon: const Icon(Icons.chat_bubble_outline),
@@ -570,6 +582,281 @@ class _SocialHomeState extends State<SocialHome> {
   }
 }
 
+
+class SkillCoachScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+
+  const SkillCoachScreen({super.key, required this.user});
+
+  @override
+  State<SkillCoachScreen> createState() => _SkillCoachScreenState();
+}
+
+class _SkillCoachScreenState extends State<SkillCoachScreen> {
+  final questionController = TextEditingController();
+  final scrollController = ScrollController();
+  final List<Map<String, String>> messages = [];
+
+  bool loading = false;
+
+  Future<void> askAI() async {
+    final question = questionController.text.trim();
+
+    if (question.isEmpty || loading) return;
+
+    questionController.clear();
+
+    setState(() {
+      messages.add({
+        'role': 'user',
+        'content': question,
+      });
+      loading = true;
+    });
+
+    _scrollToBottom();
+
+    try {
+      final history = messages
+          .take(messages.length - 1)
+          .map((m) => {
+                'role': m['role']!,
+                'content': m['content']!,
+              })
+          .toList();
+
+      final result = await ApiService.askSkillCoach(
+        question: question,
+        learnSkill: '${widget.user['learnSkill'] ?? ''}',
+        teachSkill: '${widget.user['teachSkill'] ?? ''}',
+        history: history,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        messages.add({
+          'role': 'assistant',
+          'content': '${result['answer'] ?? 'No answer received.'}',
+        });
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        messages.add({
+          'role': 'assistant',
+          'content': 'Sorry, something went wrong. Please try again.',
+        });
+      });
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+        _scrollToBottom();
+      }
+    }
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scrollController.hasClients) return;
+
+      scrollController.animateTo(
+        scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    questionController.dispose();
+    scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome, color: Colors.white),
+            SizedBox(width: 10),
+            Text('SkillSwap AI Coach'),
+          ],
+        ),
+        backgroundColor: brand,
+        foregroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: messages.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome,
+                            size: 65,
+                            color: brand,
+                          ),
+                          const SizedBox(height: 18),
+                          const Text(
+                            'Hi! I am your AI Skill Coach.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Ask me anything about ${widget.user['learnSkill'] ?? 'learning new skills'}.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.grey),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Start a conversation below 👇',
+                            style: TextStyle(color: brand),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: scrollController,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: messages.length + (loading ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == messages.length) {
+                        return const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text('AI is thinking...'),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      final message = messages[index];
+                      final isUser = message['role'] == 'user';
+
+                      return Align(
+                        alignment: isUser
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.78,
+                          ),
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isUser
+                                ? brand
+                                : Theme.of(context).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.only(
+                              topLeft: const Radius.circular(18),
+                              topRight: const Radius.circular(18),
+                              bottomLeft: Radius.circular(isUser ? 18 : 4),
+                              bottomRight: Radius.circular(isUser ? 4 : 18),
+                            ),
+                          ),
+                          child: SelectableText(
+                            message['content'] ?? '',
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.5,
+                              color: isUser
+                                  ? Colors.white
+                                  : Theme.of(context).colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 8,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: questionController,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      onSubmitted: (_) => askAI(),
+                      decoration: InputDecoration(
+                        hintText: 'Message AI Coach...',
+                        filled: true,
+                        fillColor: Theme.of(context)
+                            .colorScheme.surfaceContainerHighest,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: loading ? null : askAI,
+                    icon: const Icon(Icons.send),
+                    style: IconButton.styleFrom(
+                      backgroundColor: brand,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+
 class FeedScreen extends StatefulWidget { final Map<String,dynamic> user; final VoidCallback onChanged; const FeedScreen({super.key,required this.user,required this.onChanged}); @override State<FeedScreen> createState()=>_FeedScreenState(); }
 class _FeedScreenState extends State<FeedScreen>{
   final composer = TextEditingController();
@@ -579,6 +866,7 @@ class _FeedScreenState extends State<FeedScreen>{
   String? error;
   List<File> images = [];
   String postPrivacy = 'public';
+  bool composerExpanded = false;
   String get uid=>'${widget.user['userId']??''}';
   IOWebSocketChannel? _feedSocket;
   StreamSubscription? _feedSocketSubscription;
@@ -742,6 +1030,7 @@ class _FeedScreenState extends State<FeedScreen>{
       if (mounted) {
         setState(() {
           images.clear();
+          composerExpanded = false;
         });
       }
 
@@ -851,60 +1140,261 @@ class _FeedScreenState extends State<FeedScreen>{
     }
   }
   void _snack(String s)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s.replaceFirst('Exception: ',''))));
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('SkillSwap',style:TextStyle(fontWeight:FontWeight.bold,color:brand)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,24),children:[
-    Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Row(children:[const CircleAvatar(child:Icon(Icons.person)),const SizedBox(width:10),Expanded(child:Text('What would you like to share, ${widget.user['name']??'learner'}?',style:const TextStyle(fontWeight:FontWeight.w600)))]),const SizedBox(height:12),
-    TextField(controller:composer,minLines:2,maxLines:5,maxLength:5000,decoration:const InputDecoration(hintText:'Share a skill, question, progress or idea...',border:OutlineInputBorder())),
-    const SizedBox(height: 10),
-    TextField(
-      controller: youtubeController,
-      keyboardType: TextInputType.url,
-      decoration: const InputDecoration(
-        hintText: 'Paste YouTube video link (optional)',
-        labelText: 'YouTube Video URL',
-        prefixIcon: Icon(Icons.play_circle_outline),
-        border: OutlineInputBorder(),
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'SkillSwap',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: brand,
+          ),
+        ),
+        actions: [
+          IconButton(
+            onPressed: load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
-    ),
-    const SizedBox(height: 10),
-    DropdownButtonFormField<String>(
-      initialValue: postPrivacy,
-      decoration: const InputDecoration(
-        labelText: 'Post audience',
-        border: OutlineInputBorder(),
-      ),
-      items: const [
-        DropdownMenuItem(value: 'public', child: Text('Public')),
-        DropdownMenuItem(value: 'followers', child: Text('Followers')),
-        DropdownMenuItem(value: 'private', child: Text('Only me')),
-      ],
-      onChanged: (value) {
-        if (value != null) setState(() => postPrivacy = value);
-      },
-    ),
-    if (images.isNotEmpty)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
+      body: RefreshIndicator(
+        onRefresh: load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
-            for (int i = 0; i < images.length; i++)
-              Chip(
-                avatar: const Icon(Icons.perm_media_outlined),
-                label: Text('Media ${i + 1}'),
-                onDeleted: () => setState(() => images.removeAt(i)),
+            // Compact post composer
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        setState(() => composerExpanded = true);
+                      },
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            radius: 20,
+                            child: Icon(Icons.person),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'What would you like to share, ${widget.user['name'] ?? 'learner'}?',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (composerExpanded)
+                            IconButton(
+                              onPressed: () {
+                                setState(() => composerExpanded = false);
+                              },
+                              icon: const Icon(Icons.close),
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    if (composerExpanded) ...[
+                      const SizedBox(height: 12),
+
+                      TextField(
+                        controller: composer,
+                        minLines: 2,
+                        maxLines: 4,
+                        maxLength: 5000,
+                        decoration: const InputDecoration(
+                          hintText: 'Share a skill, question, progress or idea...',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      TextField(
+                        controller: youtubeController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          hintText: 'Paste YouTube video link (optional)',
+                          labelText: 'YouTube Video URL',
+                          prefixIcon: Icon(Icons.play_circle_outline),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      DropdownButtonFormField<String>(
+                        initialValue: postPrivacy,
+                        decoration: const InputDecoration(
+                          labelText: 'Post audience',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'public',
+                            child: Text('Public'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'followers',
+                            child: Text('Followers'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'private',
+                            child: Text('Only me'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => postPrivacy = value);
+                          }
+                        },
+                      ),
+
+                      if (images.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              for (int i = 0; i < images.length; i++)
+                                Chip(
+                                  avatar: const Icon(
+                                    Icons.perm_media_outlined,
+                                  ),
+                                  label: Text('Media ${i + 1}'),
+                                  onDeleted: () {
+                                    setState(() => images.removeAt(i));
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+
+                    const SizedBox(height: 8),
+
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () async {
+                            setState(() => composerExpanded = true);
+                            await pickImage();
+                          },
+                          icon: const Icon(Icons.image_outlined),
+                          label: const Text('Photo'),
+                        ),
+                        const Spacer(),
+                        FilledButton.icon(
+                          onPressed: composerExpanded
+                              ? (sending ? null : publish)
+                              : () {
+                                  setState(() => composerExpanded = true);
+                                },
+                          icon: Icon(
+                            composerExpanded ? Icons.send : Icons.edit,
+                          ),
+                          label: Text(
+                            sending
+                                ? 'Posting...'
+                                : composerExpanded
+                                    ? 'Post'
+                                    : 'Write',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
+            ),
+
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.all(30),
+                child: Center(
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+
+            if (error != null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.error_outline,
+                    color: Colors.red,
+                  ),
+                  title: const Text('Could not load feed'),
+                  subtitle: Text(error!),
+                  trailing: IconButton(
+                    onPressed: load,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ),
+              ),
+
+            if (!loading && error == null && posts.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.forum_outlined,
+                        size: 42,
+                        color: brand,
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'Your feed is ready',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                      SizedBox(height: 5),
+                      Text(
+                        'Create the first post or discover people to follow.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            ...posts.map((raw) {
+              final p = Map<String, dynamic>.from(raw as Map);
+
+              return PostCard(
+                post: p,
+                user: widget.user,
+                onReact: (reaction) => react(p, reaction),
+                onComments: () => comments(p),
+                onEdit: () => editPost(p),
+                onDelete: () => deletePost(p),
+                onProfile: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PublicProfileScreen(
+                      targetId: '${p['user_id']}',
+                      user: widget.user,
+                    ),
+                  ),
+                ),
+              );
+            }),
           ],
         ),
-      ),
-      Row(children:[TextButton.icon(onPressed:pickImage,icon:const Icon(Icons.image_outlined),label:const Text('Photo')),const Spacer(),FilledButton.icon(onPressed:sending?null:publish,icon:const Icon(Icons.send),label:Text(sending?'Posting...':'Post'))])]))),
-    if(loading)const Padding(padding:EdgeInsets.all(30),child:Center(child:CircularProgressIndicator())),if(error!=null)Card(child:ListTile(leading:const Icon(Icons.error_outline,color:Colors.red),title:const Text('Could not load feed'),subtitle:Text(error!),trailing:IconButton(onPressed:load,icon:const Icon(Icons.refresh)))),if(!loading&&error==null&&posts.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(28),child:Column(children:[Icon(Icons.forum_outlined,size:42,color:brand),SizedBox(height:10),Text('Your feed is ready',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),SizedBox(height:5),Text('Create the first post or discover people to follow.',textAlign:TextAlign.center)]))),
-    ...posts.map((raw){final p=Map<String,dynamic>.from(raw as Map);return PostCard(post:p,user:widget.user,onReact: (reaction) => react(p, reaction),onComments:()=>comments(p),
-                                                                                                                                 onEdit: () => editPost(p),
-                                                                                                                                 onDelete: () => deletePost(p),
-                                                                                                                                 onProfile:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>PublicProfileScreen(targetId:'${p['user_id']}',user:widget.user))));}),
-  ])));
-}
+            ),
+          );
+        }
+      }
 
 class PostCard extends StatelessWidget {
   final Map<String,dynamic> post;

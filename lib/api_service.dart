@@ -500,6 +500,21 @@ class ApiService {
     return _put('/social/settings/$userId', data);
   }
 
+  // ---------- AI Skill Coach ----------
+  static Future<Map<String, dynamic>> askSkillCoach({
+    required String question,
+    String learnSkill = '',
+    String teachSkill = '',
+    List<Map<String, String>> history = const [],
+  }) {
+    return _post('/ai/skill-coach', {
+      'question': question,
+      'learn_skill': learnSkill,
+      'teach_skill': teachSkill,
+      'history': history,
+    });
+  }
+
   // ---------- HTTP helpers ----------
 
   static Future<Map<String, dynamic>> _upload(

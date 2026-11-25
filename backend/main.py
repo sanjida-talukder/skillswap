@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from urllib.parse import urlparse
 import strawberry
 from strawberry.fastapi import GraphQLRouter
+from google import genai
 
 load_dotenv()
 
@@ -236,6 +237,91 @@ class PostConnectionManager:
 post_manager = PostConnectionManager()
 
 app = FastAPI(title="SkillSwap Social API", version="2.0.0")
+class SkillCoachRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    learn_skill: str = ""
+    teach_skill: str = ""
+    history: list[dict[str, str]] = Field(default_factory=list)
+
+
+
+@app.post("/ai/skill-coach")
+def skill_coach(
+    data: SkillCoachRequest,
+    current_user_id: str = Depends(get_current_user),
+):
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="Gemini API key is not configured.",
+        )
+
+    conversation = ""
+
+    for message in data.history[-12:]:
+        role = message.get("role", "user")
+        content = message.get("content", "")
+
+        if role in ("user", "assistant") and content:
+            speaker = "User" if role == "user" else "AI Coach"
+            conversation += f"\n{speaker}: {content}\n"
+
+    prompt = f"""
+You are SkillSwap AI Skill Coach, a friendly conversational learning assistant.
+
+The user's learning skill is: {data.learn_skill or "Not specified"}.
+The user's teaching skill is: {data.teach_skill or "Not specified"}.
+
+Previous conversation:
+{conversation}
+
+Latest user question:
+{data.question}
+
+Continue the conversation naturally.
+Remember previous messages and answer follow-up questions using earlier context.
+Use clear, friendly and practical explanations.
+"""
+
+    try:
+        import time
+
+        client = genai.Client(api_key=api_key)
+        response = None
+
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=prompt,
+                )
+                break
+            except Exception as exc:
+                if "503" not in str(exc) or attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+
+        answer = response.text if response else None
+
+        if not answer:
+            raise HTTPException(
+                status_code=502,
+                detail="AI could not generate an answer.",
+            )
+
+        return {"success": True, "answer": answer}
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        print(f"Gemini API error: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail="AI service is temporarily unavailable.",
+        )
+
 @app.get("/auth/me")
 def auth_me(current_user_id: str = Depends(get_current_user)):
     return {
