@@ -954,6 +954,71 @@ def find_skills(search: str = ""):
         cur.close()
         db.close()
 
+
+@app.get("/skills/recommendations")
+def recommend_skills(
+    current_user_id: str = Depends(get_current_user)
+):
+    db = db_connect()
+    cur = db.cursor(dictionary=True)
+
+    try:
+        cur.execute("""
+            SELECT
+                s.skill_id,
+                s.name AS skill_name,
+                learner.level AS learner_level,
+                teacher.user_id AS teacher_user_id,
+                u.unique_username,
+                teacher.level AS teacher_level
+            FROM user_skills learner
+            JOIN skills s
+                ON s.skill_id = learner.skill_id
+            JOIN user_skills teacher
+                ON teacher.skill_id = learner.skill_id
+                AND teacher.skill_type = 'teach'
+                AND teacher.user_id != learner.user_id
+            JOIN users u
+                ON u.user_id = teacher.user_id
+            WHERE learner.user_id = %s
+                AND learner.skill_type = 'want_to_learn'
+            ORDER BY s.name, u.unique_username
+        """, (current_user_id,))
+
+        rows = cur.fetchall()
+
+        recommendations = {}
+
+        for row in rows:
+            skill_id = row["skill_id"]
+
+            if skill_id not in recommendations:
+                recommendations[skill_id] = {
+                    "skill_id": skill_id,
+                    "skill_name": row["skill_name"],
+                    "learner_level": row["learner_level"],
+                    "teachers": []
+                }
+
+            recommendations[skill_id]["teachers"].append({
+                "user_id": row["teacher_user_id"],
+                "username": row["unique_username"],
+                "level": row["teacher_level"]
+            })
+
+        result = list(recommendations.values())
+
+        return {
+            "success": True,
+            "total_skills": len(result),
+            "recommendations": result
+        }
+
+    finally:
+        cur.close()
+        db.close()
+
+
 @app.get("/profile/{user_id}")
 def legacy_get_profile(user_id: str):
     return social_profile(user_id, user_id)

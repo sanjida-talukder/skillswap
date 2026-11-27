@@ -23,7 +23,7 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('skillswap_access_token');
   }
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = 'http://127.0.0.1:8001';
   static const Duration _timeout = Duration(seconds: 20);
   static Future<IOWebSocketChannel> connectPostSocket(
     String postId,
@@ -537,6 +537,9 @@ class ApiService {
     final response = await http.Response.fromStream(streamed);
 
     return _decode(response);
+  }
+  static Future<Map<String, dynamic>> getSkillRecommendations() async {
+    return await _get('/skills/recommendations');
   }
 
   static Future<Map<String, dynamic>> _get(

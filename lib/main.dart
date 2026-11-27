@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
+import 'skill_recommender.dart';
 import 'dart:async';
 import 'package:web_socket_channel/io.dart';
 import 'package:http/http.dart' as http;
@@ -491,6 +492,18 @@ class _SocialHomeState extends State<SocialHome> {
           style: TextStyle(fontWeight: FontWeight.bold, color: brand),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Skill Recommendation',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SkillRecommendationScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.psychology_outlined),
+          ),
           IconButton(
             tooltip: 'AI Skill Coach',
             onPressed: () {
@@ -3964,6 +3977,268 @@ class _YoutubeEmbeddedPlayerState
         controller: controller!,
         aspectRatio: 16 / 9,
       ),
+    );
+  }
+}
+
+class SkillRecommendationScreen extends StatefulWidget {
+  const SkillRecommendationScreen({super.key});
+
+  @override
+  State<SkillRecommendationScreen> createState() =>
+      _SkillRecommendationScreenState();
+}
+
+class _SkillRecommendationScreenState
+    extends State<SkillRecommendationScreen> {
+  final SkillRecommender recommender = SkillRecommender();
+
+  double programming = 0.5;
+  double design = 0.5;
+  double communication = 0.5;
+  double business = 0.5;
+
+  bool loading = true;
+  String? result;
+  String? error;
+  List<dynamic> teacherRecommendations = [];
+  bool recommendationsLoading = false;
+  String? recommendationsError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadModel();
+    _loadTeacherRecommendations();
+  }
+
+  Future<void> _loadTeacherRecommendations() async {
+    setState(() {
+      recommendationsLoading = true;
+      recommendationsError = null;
+    });
+
+    try {
+      final response = await ApiService.getSkillRecommendations();
+
+      if (!mounted) return;
+
+      setState(() {
+        teacherRecommendations =
+            response['recommendations'] ?? [];
+        recommendationsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        recommendationsError = e.toString();
+        recommendationsLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadModel() async {
+    try {
+      await recommender.loadModel();
+      if (!mounted) return;
+      setState(() => loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = 'Could not load TensorFlow Lite model: $e';
+      });
+    }
+  }
+
+  void _recommend() {
+    try {
+      final recommendation = recommender.predict(
+        programming: programming,
+        design: design,
+        communication: communication,
+        business: business,
+      );
+
+      setState(() => result = recommendation);
+    } catch (e) {
+      setState(() => error = e.toString());
+    }
+  }
+
+  Widget _interestSlider(
+    String title,
+    double value,
+    ValueChanged<double> onChanged,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$title: ${(value * 100).round()}%'),
+        Slider(
+          value: value,
+          min: 0,
+          max: 1,
+          divisions: 10,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    recommender.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Skill Recommendation'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(error!),
+                  ),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Select Your Interests',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Adjust the sliders to get a skill category recommendation.',
+                      ),
+                      const SizedBox(height: 20),
+                      _interestSlider(
+                        'Technology & Programming',
+                        programming,
+                        (v) => setState(() => programming = v),
+                      ),
+                      _interestSlider(
+                        'Creative Design',
+                        design,
+                        (v) => setState(() => design = v),
+                      ),
+                      _interestSlider(
+                        'Communication & Languages',
+                        communication,
+                        (v) => setState(() => communication = v),
+                      ),
+                      _interestSlider(
+                        'Business & Entrepreneurship',
+                        business,
+                        (v) => setState(() => business = v),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: _recommend,
+                          icon: const Icon(Icons.psychology),
+                          label: const Text('Get Recommendation'),
+                        ),
+                      ),
+                      const SizedBox(height: 30),
+
+                      const Text(
+                        'Recommended Teachers',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      if (recommendationsLoading)
+                        const Center(child: CircularProgressIndicator())
+                      else if (recommendationsError != null)
+                        Text('Error: $recommendationsError')
+                      else if (teacherRecommendations.isEmpty)
+                        const Text('No matching teachers found yet.')
+                      else
+                        ...teacherRecommendations.map((recommendation) {
+                          final skillName = recommendation['skill_name'] ?? '';
+                          final teachers = recommendation['teachers'] as List<dynamic>;
+
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    skillName,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ...teachers.map((teacher) => ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const CircleAvatar(
+                                      child: Icon(Icons.person),
+                                    ),
+                                    title: Text(teacher['username'] ?? 'Teacher'),
+                                    subtitle: Text(
+                                      'Level: ${teacher['level'] ?? 'Not specified'}',
+                                    ),
+                                  )),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      if (result != null) ...[
+                        const SizedBox(height: 24),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              children: [
+                                const Icon(
+                                  Icons.lightbulb_outline,
+                                  size: 40,
+                                  color: brand,
+                                ),
+                                const SizedBox(height: 10),
+                                const Text('Recommended Skill Category'),
+                                const SizedBox(height: 8),
+                                Text(
+                                  result!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                    color: brand,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
     );
   }
 }
