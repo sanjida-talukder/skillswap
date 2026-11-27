@@ -4054,16 +4054,28 @@ class _SkillRecommendationScreenState
 
   void _recommend() {
     try {
-      final recommendation = recommender.predict(
+      final scores = recommender.predictScores(
         programming: programming,
         design: design,
         communication: communication,
         business: business,
       );
 
-      setState(() => result = recommendation);
+      int bestIndex = 0;
+      for (int i = 1; i < scores.length; i++) {
+        if (scores[i] > scores[bestIndex]) {
+          bestIndex = i;
+        }
+      }
+
+      setState(() {
+        result = SkillRecommender.categories[bestIndex];
+        error = null;
+      });
     } catch (e) {
-      setState(() => error = e.toString());
+      setState(() {
+        error = e.toString();
+      });
     }
   }
 
