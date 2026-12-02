@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -875,6 +876,10 @@ class _FeedScreenState extends State<FeedScreen>{
   final composer = TextEditingController();
   final youtubeController = TextEditingController();
   List<dynamic> posts = [];
+  int feedOffset = 0;
+  final int feedLimit = 20;
+  bool hasMorePosts = true;
+  bool loadingMore = false;
   bool loading = true, sending = false;
   String? error;
   List<File> images = [];
@@ -946,7 +951,71 @@ class _FeedScreenState extends State<FeedScreen>{
     youtubeController.dispose();
     super.dispose();
   }
-  Future<void> load() async { setState(() => loading = true); try { final d = await ApiService.getFeed(uid); if (!mounted) return; setState(() { posts = (d['posts'] as List?) ?? []; loading = false; error = null; }); } catch (e) { if (!mounted) return; setState(() { loading = false; error = e.toString(); }); } }
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      feedOffset = 0;
+      hasMorePosts = true;
+    });
+
+
+    try {
+      final d = await ApiService.getFeed(
+        uid,
+        offset: 0,
+        limit: feedLimit,
+      );
+
+      if (!mounted) return;
+
+      final newPosts = (d['posts'] as List?) ?? [];
+
+      setState(() {
+        posts = newPosts;
+        feedOffset = newPosts.length;
+        hasMorePosts = newPosts.length == feedLimit;
+        loading = false;
+        error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = e.toString();
+      });
+    }
+  }
+  Future<void> loadMore() async {
+    if (loadingMore || !hasMorePosts) return;
+
+    setState(() => loadingMore = true);
+
+    try {
+      final d = await ApiService.getFeed(
+        uid,
+        offset: feedOffset,
+        limit: feedLimit,
+      );
+
+      if (!mounted) return;
+
+      final newPosts = (d['posts'] as List?) ?? [];
+
+      setState(() {
+        posts.addAll(newPosts);
+        feedOffset += newPosts.length;
+        hasMorePosts = newPosts.length == feedLimit;
+        loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load more posts: $e')),
+      );
+    }
+  }
+
     Future<void> pickImage() async {
       final choice = await showModalBottomSheet<String>(
         context: context,
@@ -1402,6 +1471,25 @@ class _FeedScreenState extends State<FeedScreen>{
                 ),
               );
             }),
+                        if (hasMorePosts)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: OutlinedButton.icon(
+                                onPressed: loadingMore ? null : loadMore,
+                                icon: loadingMore
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.expand_more),
+                                label: Text(
+                                  loadingMore ? 'Loading...' : 'Load More Posts',
+                                ),
+                              ),
+                            ),
+                          ),
           ],
         ),
             ),
