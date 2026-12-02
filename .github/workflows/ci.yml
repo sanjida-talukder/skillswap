@@ -1,3 +1,4 @@
+
 name: SkillSwap CI
 
 on:
@@ -22,11 +23,12 @@ jobs:
           cache: true
 
       - name: Install Flutter dependencies
+        run: flutter pub get
+
       - name: Verify TFLite dependency
         run: |
           grep -n "tflite_flutter" pubspec.yaml pubspec.lock .dart_tool/package_config.json
           flutter pub deps --style=compact | grep tflite_flutter
-        run: flutter pub get
 
       - name: Analyze Flutter code
         run: flutter analyze
