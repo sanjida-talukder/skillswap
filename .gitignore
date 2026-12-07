@@ -65,3 +65,7 @@ skillswap_code.zip
 
 # Generated Sass source map
 web/styles/*.css.map
+
+# Environment secrets
+.env
+**/.env
