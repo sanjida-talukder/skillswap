@@ -268,22 +268,35 @@ def skill_coach(
             speaker = "User" if role == "user" else "AI Coach"
             conversation += f"\n{speaker}: {content}\n"
 
+
     prompt = f"""
-You are SkillSwap AI Skill Coach, a friendly conversational learning assistant.
+You are SkillSwap AI Skill Coach, a helpful and accurate conversational learning assistant.
 
-The user's learning skill is: {data.learn_skill or "Not specified"}.
-The user's teaching skill is: {data.teach_skill or "Not specified"}.
+USER PROFILE:
+Learning skill: {data.learn_skill or "Not specified"}
+Teaching skill: {data.teach_skill or "Not specified"}
 
-Previous conversation:
+CONVERSATION HISTORY:
 {conversation}
 
-Latest user question:
+LATEST USER QUESTION:
 {data.question}
 
-Continue the conversation naturally.
-Remember previous messages and answer follow-up questions using earlier context.
-Use clear, friendly and practical explanations.
+IMPORTANT INSTRUCTIONS:
+1. Always answer the latest user question directly.
+2. Do not ignore the user's question or replace it with an unrelated offer.
+3. Use conversation history only when it is relevant to the latest question.
+4. Use profile skills only when directly relevant. Never force unrelated skills into an answer.
+5. Never invent previous conversations, user interests, experience, or completed tasks.
+6. If the user asks for 3 project ideas, provide exactly 3 relevant project ideas with short descriptions.
+7. If the user asks for a learning plan, provide a practical step-by-step plan.
+8. For follow-up questions, refer to the actual previous conversation accurately.
+9. If information is missing, ask a relevant clarification instead of making assumptions.
+10. Use friendly, simple, clear and practical language.
+
+Now answer the latest user question.
 """
+
 
     try:
         import time
@@ -493,6 +506,7 @@ def database_test():
 class RegisterRequest(BaseModel):
     unique_username: str
     email: str
+    phone: str = ""
     password: str
     full_name: str = ""
     teach_skill: str = "Other"
@@ -520,8 +534,12 @@ def register(data: RegisterRequest):
             raise HTTPException(status_code=400, detail="Username or email already exists")
         user_id = str(uuid.uuid4())
         password_hash = bcrypt.hashpw(data.password.encode(), bcrypt.gensalt()).decode()
-        cur.execute("INSERT INTO users (user_id, unique_username, email, password_hash, full_name) VALUES (%s,%s,%s,%s,%s)",
-                    (user_id, username, email, password_hash, data.full_name.strip() or username))
+        phone = data.phone.strip()
+
+        cur.execute(
+            "INSERT INTO users (user_id, unique_username, email, phone, password_hash, full_name) VALUES (%s,%s,%s,%s,%s,%s)",
+            (user_id, username, email, phone or None, password_hash, data.full_name.strip() or username)
+        )
         # Keep the existing skills feature working when category/table is available.
         cur.execute("SELECT category_id FROM skill_categories WHERE name='Other' LIMIT 1")
         category = cur.fetchone()
