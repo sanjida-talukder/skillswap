@@ -1036,6 +1036,130 @@ def recommend_skills(
         cur.close()
         db.close()
 
+class SkillSearchRequest(BaseModel):
+    goal: str
+    level: str = "Beginner"
+    purpose: str = "Personal interest"
+    learning_method: str = "Both"
+
+
+@app.post("/skills/recommendations/search")
+def search_skill_teachers(
+    data: SkillSearchRequest,
+    current_user_id: str = Depends(get_current_user)
+):
+    goal = data.goal.strip().lower()
+    if data.learning_method not in ("Online", "In-person", "Both"):
+        raise HTTPException(status_code=400, detail="Invalid learning method")
+
+    if len(goal) < 2:
+        return {
+            "success": True,
+            "total_skills": 0,
+            "recommendations": []
+        }
+
+    stop_words = {
+        "i", "want", "to", "learn", "learning", "a", "an",
+        "the", "how", "can", "about", "for", "and", "of",
+        "with", "my", "me", "please", "teach"
+    }
+
+    words = [
+        word for word in
+        "".join(ch if ch.isalnum() else " " for ch in goal).split()
+        if word not in stop_words and len(word) > 1
+    ]
+
+    if not words:
+        words = [goal]
+
+    words = words[:8]
+
+    conditions = []
+    params = []
+
+    for word in words:
+        pattern = f"%{word}%"
+        conditions.append(
+            "(LOWER(s.name) LIKE %s "
+            "OR LOWER(COALESCE(s.description, '')) LIKE %s "
+            "OR LOWER(COALESCE(sc.name, '')) LIKE %s)"
+        )
+        params.extend([pattern, pattern, pattern])
+
+    db = db_connect()
+    cur = db.cursor(dictionary=True)
+
+    try:
+        cur.execute(f"""
+            SELECT
+                s.skill_id,
+                s.name AS skill_name,
+                s.description,
+                sc.name AS category_name
+            FROM skills s
+            LEFT JOIN skill_categories sc
+                ON sc.category_id = s.category_id
+            WHERE {" OR ".join(conditions)}
+            ORDER BY s.name
+            LIMIT 30
+        """, tuple(params))
+
+        skills = cur.fetchall()
+        recommendations = []
+
+        for skill in skills:
+            cur.execute("""
+                SELECT
+                    u.user_id,
+                    u.unique_username AS username,
+                    us.level
+                FROM user_skills us
+                JOIN users u
+                    ON u.user_id = us.user_id
+                LEFT JOIN social_profiles sp
+                    ON sp.user_id = u.user_id
+                WHERE us.skill_id = %s
+                    AND us.skill_type = 'teach'
+                    AND us.user_id != %s
+                    AND (
+                        %s = 'Both'
+                        OR COALESCE(sp.teaching_method, 'Both') = 'Both'
+                        OR sp.teaching_method = %s
+                    )
+                ORDER BY u.unique_username
+            """, (
+                     skill["skill_id"],
+                     current_user_id,
+                     data.learning_method,
+                     data.learning_method
+                 ))
+
+            teachers = cur.fetchall()
+
+            if teachers:
+                recommendations.append({
+                    "skill_id": skill["skill_id"],
+                    "skill_name": skill["skill_name"],
+                    "category_name": skill["category_name"],
+                    "description": skill["description"],
+                    "learner_level": data.level,
+                    "purpose": data.purpose,
+                    "learning_method": data.learning_method,
+                    "teachers": teachers
+                })
+
+        return {
+            "success": True,
+            "total_skills": len(recommendations),
+            "recommendations": recommendations
+        }
+
+    finally:
+        cur.close()
+        db.close()
+
 
 @app.get("/profile/{user_id}")
 def legacy_get_profile(user_id: str):
@@ -1087,12 +1211,13 @@ class SocialProfileUpdate(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     selected_location: str = ""
+    teaching_method: str = "Both"
 
 @app.get("/social/profile/{target_user_id}")
 def social_profile(target_user_id: str, viewer_id: str = ""):
     db = db_connect(); cur = db.cursor(dictionary=True)
     try:
-        cur.execute("SELECT u.user_id,u.unique_username,u.email,u.full_name,u.bio,sp.hometown,sp.present_address,sp.school,sp.college,sp.date_of_birth,sp.profile_picture_url,sp.privacy,sp.latitude,sp.longitude,sp.selected_location FROM users u LEFT JOIN social_profiles sp ON sp.user_id=u.user_id WHERE u.user_id=%s", (target_user_id,))
+        cur.execute("SELECT u.user_id,u.unique_username,u.email,u.full_name,u.bio,sp.hometown,sp.present_address,sp.school,sp.college,sp.date_of_birth,sp.profile_picture_url,sp.privacy,sp.latitude,sp.longitude,sp.selected_location,sp.teaching_method FROM users u LEFT JOIN social_profiles sp ON sp.user_id=u.user_id WHERE u.user_id=%s", (target_user_id,))
         profile = cur.fetchone()
         if not profile: raise HTTPException(status_code=404, detail="Profile not found")
         cur.execute(
@@ -1135,6 +1260,11 @@ def social_profile(target_user_id: str, viewer_id: str = ""):
 @app.put("/social/profile/{user_id}")
 def update_social_profile(user_id: str, data: SocialProfileUpdate):
     if data.privacy not in ('public','private'): raise HTTPException(status_code=400, detail="Privacy must be public or private")
+    if data.teaching_method not in ("Online", "In-person", "Both"):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid teaching method"
+        )
     dob = data.date_of_birth.strip() or None
     if dob:
         try: date.fromisoformat(dob)
@@ -1145,8 +1275,8 @@ def update_social_profile(user_id: str, data: SocialProfileUpdate):
         cur.execute("UPDATE users SET full_name=%s,bio=%s WHERE user_id=%s", (data.full_name.strip(),data.bio.strip(),user_id))
         cur.execute(
                     "INSERT INTO social_profiles "
-                    "(user_id,hometown,present_address,school,college,date_of_birth,profile_picture_url,privacy,latitude,longitude,selected_location) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "(user_id,hometown,present_address,school,college,date_of_birth,profile_picture_url,privacy,latitude,longitude,selected_location,teaching_method) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                     "ON DUPLICATE KEY UPDATE "
                     "hometown=VALUES(hometown),present_address=VALUES(present_address),"
                     "school=VALUES(school),college=VALUES(college),"
@@ -1154,11 +1284,13 @@ def update_social_profile(user_id: str, data: SocialProfileUpdate):
                     "profile_picture_url=VALUES(profile_picture_url),"
                     "privacy=VALUES(privacy),latitude=VALUES(latitude),longitude=VALUES(longitude),"
                     "selected_location=VALUES(selected_location)",
+                    "teaching_method=VALUES(teaching_method)",
                     (
                         user_id, data.hometown.strip(), data.present_address.strip(),
                         data.school.strip(), data.college.strip(), dob,
                         data.profile_picture_url.strip(), data.privacy,
-                        data.latitude, data.longitude, data.selected_location.strip()
+                        data.latitude, data.longitude, data.selected_location.strip(),
+                        data.teaching_method
                     )
                 )
         cur.execute(

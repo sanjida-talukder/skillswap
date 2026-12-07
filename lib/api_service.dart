@@ -121,6 +121,7 @@ class ApiService {
   static Future<Map<String, dynamic>> register({
     required String uniqueUsername,
     required String email,
+    required String phone,
     required String password,
     required String fullName,
     required String teachSkill,
@@ -129,6 +130,7 @@ class ApiService {
     return _post('/register', {
       'unique_username': uniqueUsername,
       'email': email,
+      'phone': phone,
       'password': password,
       'full_name': fullName,
       'teach_skill': teachSkill,
@@ -540,6 +542,19 @@ class ApiService {
   }
   static Future<Map<String, dynamic>> getSkillRecommendations() async {
     return await _get('/skills/recommendations');
+  }
+  static Future<Map<String, dynamic>> searchSkillTeachers({
+    required String goal,
+    required String level,
+    required String purpose,
+    required String learningMethod,
+  }) async {
+    return await _post('/skills/recommendations/search', {
+      'goal': goal,
+      'level': level,
+      'purpose': purpose,
+      'learning_method': learningMethod,
+    });
   }
 
   static Future<Map<String, dynamic>> _get(
